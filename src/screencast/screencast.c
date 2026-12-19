@@ -159,24 +159,26 @@ bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess
 		return false;
 	}
 	target->with_cursor = sess->screencast_data.cursor_mode == EMBEDDED;
-	if (data) {
+	// A window is restored only for a caller that asks for windows
+	if (data && (!data->toplevel_identifier || (type_mask & WINDOW))) {
 		target_initialized = xdpw_wlr_target_from_data(ctx, target, data);
 	}
+	//TODO: Chooser option to confirm the persist mode
+	const char *env_persist_str = getenv("XDPW_PERSIST_MODE");
 	if (!target_initialized) {
 		target_initialized = xdpw_wlr_target_chooser(ctx, target, type_mask);
-		//TODO: Chooser option to confirm the persist mode
-		const char *env_persist_str = getenv("XDPW_PERSIST_MODE");
-		if (env_persist_str) {
-			if (strcmp(env_persist_str, "transient") == 0) {
-				sess->screencast_data.persist_mode = sess->screencast_data.persist_mode > PERSIST_TRANSIENT
-					? PERSIST_TRANSIENT : sess->screencast_data.persist_mode;
-			} else if (strcmp(env_persist_str, "permanent") == 0) {
-				sess->screencast_data.persist_mode = sess->screencast_data.persist_mode > PERSIST_PERMANENT
-					? PERSIST_PERMANENT : sess->screencast_data.persist_mode;
-			} else {
-				sess->screencast_data.persist_mode = PERSIST_NONE;
-			}
-
+		if (!env_persist_str) {
+			sess->screencast_data.persist_mode = PERSIST_NONE;
+		}
+	}
+	// Also when restored: a transient choice must not come back as a permanent one because the caller asks for that
+	if (env_persist_str) {
+		if (strcmp(env_persist_str, "transient") == 0) {
+			sess->screencast_data.persist_mode = sess->screencast_data.persist_mode > PERSIST_TRANSIENT
+				? PERSIST_TRANSIENT : sess->screencast_data.persist_mode;
+		} else if (strcmp(env_persist_str, "permanent") == 0) {
+			sess->screencast_data.persist_mode = sess->screencast_data.persist_mode > PERSIST_PERMANENT
+				? PERSIST_PERMANENT : sess->screencast_data.persist_mode;
 		} else {
 			sess->screencast_data.persist_mode = PERSIST_NONE;
 		}
@@ -439,6 +441,10 @@ static int method_screencast_select_sources(sd_bus_message *msg, void *data,
 					if (strcmp(rdKey, "output_name") == 0) {
 						sd_bus_message_read(msg, "v", "s", &restore_data.output_name);
 						logprint(INFO, "dbus: option restore_data.output_name: %s", restore_data.output_name);
+					} else if (strcmp(rdKey, "toplevel_identifier") == 0) {
+						sd_bus_message_read(msg, "v", "s", &restore_data.toplevel_identifier);
+						logprint(INFO, "dbus: option restore_data.toplevel_identifier: %s",
+							restore_data.toplevel_identifier);
 					} else {
 						logprint(WARN, "dbus: unknown option %s", rdKey);
 						sd_bus_message_skip(msg, "v");
@@ -705,13 +711,24 @@ static int method_screencast_start(sd_bus_message *msg, void *data,
 	if (ret < 0) {
 		return ret;
 	}
-	if (sess->screencast_data.persist_mode != PERSIST_NONE && cast->target->output) {
+	if (sess->screencast_data.persist_mode != PERSIST_NONE && cast->target->type == MONITOR &&
+			cast->target->output) {
 		struct xdpw_screencast_restore_data restore_data;
 		restore_data.output_name = cast->target->output->name;
 		ret = sd_bus_message_append(reply, "{sv}",
 			"restore_data", "(suv)",
 			"wlroots", XDP_CAST_DATA_VER,
 			"a{sv}", 1, "output_name", "s", restore_data.output_name);
+		if (ret < 0) {
+			return ret;
+		}
+	} else if (sess->screencast_data.persist_mode != PERSIST_NONE && cast->target->type == WINDOW &&
+			cast->target->toplevel && cast->target->toplevel->identifier) {
+		// The identifier lives as long as the window: a token outlives it only to find nothing and ask again
+		ret = sd_bus_message_append(reply, "{sv}",
+			"restore_data", "(suv)",
+			"wlroots", XDP_CAST_DATA_VER,
+			"a{sv}", 1, "toplevel_identifier", "s", cast->target->toplevel->identifier);
 		if (ret < 0) {
 			return ret;
 		}
