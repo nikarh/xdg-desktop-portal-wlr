@@ -71,5 +71,7 @@ struct xdpw_timer *xdpw_add_timer(struct xdpw_state *state,
 	uint64_t delay_ns, xdpw_event_loop_timer_func_t func, void *data);
 
 void xdpw_destroy_timer(struct xdpw_timer *timer);
+// Runs the timer that is due, once timer_poll_fd is readable
+int xdpw_timer_dispatch(struct xdpw_state *state);
 
 #endif

@@ -1,4 +1,5 @@
 #include <poll.h>
+#include <unistd.h>
 #include <wayland-util.h>
 #include <sys/timerfd.h>
 
@@ -66,4 +67,22 @@ void xdpw_destroy_timer(struct xdpw_timer *timer) {
 	free(timer);
 
 	update_timer(state);
+}
+
+int xdpw_timer_dispatch(struct xdpw_state *state) {
+	uint64_t expirations;
+	ssize_t n = read(state->timer_poll_fd, &expirations, sizeof(expirations));
+	if (n < 0) {
+		return -1;
+	}
+
+	struct xdpw_timer *timer = state->next_timer;
+	if (timer != NULL) {
+		xdpw_event_loop_timer_func_t func = timer->func;
+		void *user_data = timer->user_data;
+		xdpw_destroy_timer(timer);
+
+		func(user_data);
+	}
+	return 0;
 }

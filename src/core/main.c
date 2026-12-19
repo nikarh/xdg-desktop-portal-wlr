@@ -269,21 +269,9 @@ int main(int argc, char *argv[]) {
 		if (pollfds[EVENT_LOOP_TIMER].revents & POLLIN) {
 			logprint(TRACE, "event-loop: got a timer event");
 
-			int timer_fd = pollfds[EVENT_LOOP_TIMER].fd;
-			uint64_t expirations;
-			ssize_t n = read(timer_fd, &expirations, sizeof(expirations));
-			if (n < 0) {
+			if (xdpw_timer_dispatch(&state) < 0) {
 				logprint(ERROR, "failed to read from timer FD\n");
 				goto error;
-			}
-
-			struct xdpw_timer *timer = state.next_timer;
-			if (timer != NULL) {
-				xdpw_event_loop_timer_func_t func = timer->func;
-				void *user_data = timer->user_data;
-				xdpw_destroy_timer(timer);
-
-				func(user_data);
 			}
 		}
 

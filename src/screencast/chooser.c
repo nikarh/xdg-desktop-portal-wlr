@@ -1,4 +1,9 @@
+#include <errno.h>
+#include <poll.h>
+#include <string.h>
 #include <sys/wait.h>
+#include <pipewire/pipewire.h>
+#include <wayland-client.h>
 #include <unistd.h>
 
 #include "logger.h"
@@ -83,9 +88,65 @@ error_chooser_in:
 	return -1;
 }
 
+// Casts that run go on while the chooser is open: Wayland, PipeWire and timers are served until it answers or exits.
+// D-Bus waits, so no session can be closed meanwhile; a window or output may go, setup_target checks the choice.
+static void serve_casts_until_chooser_ends(struct xdpw_state *state, FILE *chooser_out) {
+	struct pollfd pollfds[] = {
+		{ .fd = fileno(chooser_out), .events = POLLIN },
+		{ .fd = wl_display_get_fd(state->wl_display), .events = POLLIN },
+		{ .fd = pw_loop_get_fd(state->pw_loop), .events = POLLIN },
+		{ .fd = state->timer_poll_fd, .events = POLLIN },
+	};
+	while (true) {
+		while (wl_display_prepare_read(state->wl_display) != 0) {
+			wl_display_dispatch_pending(state->wl_display);
+		}
+		wl_display_flush(state->wl_display);
+
+		int ret = poll(pollfds, sizeof(pollfds) / sizeof(pollfds[0]), -1);
+		if (ret < 0) {
+			wl_display_cancel_read(state->wl_display);
+			if (errno == EINTR) {
+				continue;
+			}
+			logprint(ERROR, "wlroots: poll while the chooser runs failed: %s", strerror(errno));
+			return;
+		}
+
+		if (pollfds[1].revents & POLLIN) {
+			wl_display_read_events(state->wl_display);
+		} else {
+			wl_display_cancel_read(state->wl_display);
+		}
+		wl_display_dispatch_pending(state->wl_display);
+		if (pollfds[1].revents & (POLLHUP | POLLERR)) {
+			// The main loop sees it too and ends
+			return;
+		}
+
+		if (pollfds[2].revents & POLLIN) {
+			pw_loop_iterate(state->pw_loop, 0);
+		}
+		if (pollfds[3].fd >= 0 && (pollfds[3].revents & POLLIN)) {
+			xdpw_timer_dispatch(state);
+		}
+		wl_display_flush(state->wl_display);
+
+		// An answer, or the chooser is gone
+		if (pollfds[0].revents) {
+			return;
+		}
+	}
+}
+
 static bool wait_chooser(pid_t pid) {
 	int status;
-	if (waitpid(pid ,&status, 0) != -1 && WIFEXITED(status)) {
+	while (waitpid(pid, &status, 0) == -1) {
+		if (errno != EINTR) {
+			return false;
+		}
+	}
+	if (WIFEXITED(status)) {
 		return WEXITSTATUS(status) != 127;
 	}
 	return false;
@@ -163,6 +224,8 @@ static bool wlr_chooser(const struct xdpw_chooser *chooser,
 		fclose(chooser_in);
 	}
 
+	serve_casts_until_chooser_ends(ctx->state, chooser_out);
+
 	if (!wait_chooser(pid)) {
 		fclose(chooser_out);
 		return false;
@@ -210,6 +273,8 @@ static bool wlr_chooser(const struct xdpw_chooser *chooser,
 
 	if (!found) {
 		logprint(ERROR, "wlroots: chooser %s selected unknown target: %s", chooser->cmd, selected_label);
+		// Most likely closed or unplugged while the chooser was open
+		target->chosen_gone = selected_label[0] != '\0';
 	}
 
 	free(selected_label);

@@ -132,6 +132,13 @@ void xdpw_screencast_instance_destroy(struct xdpw_screencast_instance *cast) {
 bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess, struct xdpw_screencast_restore_data *data, uint32_t type_mask) {
 	bool target_initialized = false;
 
+	if (sess->screencast_data.screencast_instance) {
+		// A second choice wasn't used anyway, and the cast could be destroyed, with the session, while the chooser
+		// runs
+		logprint(ERROR, "wlroots: sources of this session are selected already");
+		return false;
+	}
+
 	type_mask &= ctx->state->screencast_source_types;
 	if (type_mask == 0) {
 		logprint(ERROR, "wlroots: No supported targets specified");
@@ -166,7 +173,7 @@ bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess
 	//TODO: Chooser option to confirm the persist mode
 	const char *env_persist_str = getenv("XDPW_PERSIST_MODE");
 	bool chosen = false;
-	// Wayland events wait while the chooser runs: what it returns may have gone meanwhile, then it asks again
+	// What the chooser returns may be gone by now, closed or unplugged while it was open: then it asks again
 	for (int attempt = 0; ; attempt++) {
 		if (target_initialized && xdpw_wlr_target_recheck(ctx, target)) {
 			break;
@@ -175,9 +182,10 @@ bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess
 			target_initialized = false;
 			break;
 		}
+		target->chosen_gone = false;
 		target_initialized = xdpw_wlr_target_chooser(ctx, target, type_mask);
 		chosen = true;
-		if (!target_initialized) {
+		if (!target_initialized && !target->chosen_gone) {
 			break;
 		}
 	}

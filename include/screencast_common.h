@@ -149,6 +149,8 @@ struct xdpw_screencast_target {
 
 	// only for WINDOW
 	struct xdpw_toplevel *toplevel;
+	// The chooser answered with a window or output that is gone meanwhile
+	bool chosen_gone;
 };
 
 struct xdpw_screencast_restore_data {
