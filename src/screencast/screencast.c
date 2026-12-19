@@ -93,6 +93,10 @@ void xdpw_screencast_instance_destroy(struct xdpw_screencast_instance *cast) {
 			xdpw_destroy_timer(timer);
 		}
 	}
+	// Destroyed above: the stream's destruction below calls remove_buffer and state_changed, which would destroy
+	// them a second time through these
+	cast->capture_timer = NULL;
+	cast->process_retry = NULL;
 	struct xdpw_session *sess, *stmp;
 	wl_list_for_each_safe(sess, stmp, &cast->ctx->state->xdpw_sessions, link) {
 		if (sess->screencast_data.screencast_instance == cast) {
