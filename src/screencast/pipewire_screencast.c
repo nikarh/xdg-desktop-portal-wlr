@@ -743,10 +743,16 @@ void xdpw_pwr_stream_destroy(struct xdpw_screencast_instance *cast) {
 }
 
 static void on_core_error(void *data, uint32_t id, int seq, int res, const char* message) {
+	if (id != PW_ID_CORE) {
+		// The error of one object, such as the stream of a consumer that can't take any of our formats: that
+		// stream goes to the error state, the other casts go on
+		logprint(WARN, "pipewire: error on object %u: %s (%s)", id, message, spa_strerror(res));
+		return;
+	}
 	// If our pipewire connection drops then we won't be able to actually
 	// do a screencast.  Exit the process so someone restarts us and the
 	// new xdpw can reconnect to pipewire.
-	logprint(ERROR, "pipewire: fatal error event from core");
+	logprint(ERROR, "pipewire: fatal error event from core: %s (%s)", message, spa_strerror(res));
 	exit(1);
 }
 
