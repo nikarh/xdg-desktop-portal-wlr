@@ -281,6 +281,8 @@ static int ext_register_session_cb(struct xdpw_screencast_instance *cast) {
 	cast->ext_session.capture_session = ext_image_copy_capture_manager_v1_create_session(
 			cast->ctx->ext_image_copy_capture_manager, source,
 			cast->target->with_cursor ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0);
+	// The session doesn't need it any more; kept, it stayed until the disconnect, one for each share
+	ext_image_capture_source_v1_destroy(source);
 	ext_image_copy_capture_session_v1_add_listener(cast->ext_session.capture_session,
 			&ext_session_listener, cast);
 	logprint(TRACE, "ext: session callbacks registered");
