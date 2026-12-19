@@ -165,11 +165,24 @@ bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess
 	}
 	//TODO: Chooser option to confirm the persist mode
 	const char *env_persist_str = getenv("XDPW_PERSIST_MODE");
-	if (!target_initialized) {
-		target_initialized = xdpw_wlr_target_chooser(ctx, target, type_mask);
-		if (!env_persist_str) {
-			sess->screencast_data.persist_mode = PERSIST_NONE;
+	bool chosen = false;
+	// Wayland events wait while the chooser runs: what it returns may have gone meanwhile, then it asks again
+	for (int attempt = 0; ; attempt++) {
+		if (target_initialized && xdpw_wlr_target_recheck(ctx, target)) {
+			break;
 		}
+		if (attempt == 3) {
+			target_initialized = false;
+			break;
+		}
+		target_initialized = xdpw_wlr_target_chooser(ctx, target, type_mask);
+		chosen = true;
+		if (!target_initialized) {
+			break;
+		}
+	}
+	if (chosen && !env_persist_str) {
+		sess->screencast_data.persist_mode = PERSIST_NONE;
 	}
 	// Also when restored: a transient choice must not come back as a permanent one because the caller asks for that
 	if (env_persist_str) {

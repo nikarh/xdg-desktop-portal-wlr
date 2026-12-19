@@ -211,6 +211,59 @@ bool xdpw_wlr_target_from_data(struct xdpw_screencast_context *ctx, struct xdpw_
 	return true;
 }
 
+bool xdpw_wlr_target_recheck(struct xdpw_screencast_context *ctx, struct xdpw_screencast_target *target) {
+	// The pointers may be stale once queued events are dispatched: keep what identifies the target
+	uint32_t output_id = 0;
+	char *identifier = NULL;
+	if (target->type == MONITOR && target->output) {
+		output_id = target->output->id;
+	} else if (target->type == WINDOW && target->toplevel && target->toplevel->identifier) {
+		identifier = strdup(target->toplevel->identifier);
+		if (!identifier) {
+			return false;
+		}
+	}
+	target->output = NULL;
+	target->toplevel = NULL;
+	if (output_id == 0 && !identifier) {
+		return false;
+	}
+
+	// Removed outputs and closed windows queued while the chooser ran
+	if (wl_display_roundtrip(ctx->state->wl_display) < 0) {
+		logprint(ERROR, "wlroots: roundtrip failed");
+		free(identifier);
+		return false;
+	}
+
+	if (identifier) {
+		struct xdpw_toplevel *toplevel;
+		wl_list_for_each(toplevel, &ctx->toplevels, link) {
+			if (toplevel->identifier && strcmp(toplevel->identifier, identifier) == 0) {
+				target->toplevel = toplevel;
+				break;
+			}
+		}
+		if (!target->toplevel) {
+			logprint(WARN, "wlroots: the chosen toplevel is gone: %s", identifier);
+		}
+		free(identifier);
+		return target->toplevel != NULL;
+	}
+
+	struct xdpw_wlr_output *output;
+	wl_list_for_each(output, &ctx->output_list, link) {
+		if (output->id == output_id) {
+			target->output = output;
+			break;
+		}
+	}
+	if (!target->output) {
+		logprint(WARN, "wlroots: the chosen output is gone");
+	}
+	return target->output != NULL;
+}
+
 static void wlr_remove_output(struct xdpw_wlr_output *out) {
 	free(out->name);
 	free(out->description);
@@ -388,6 +441,15 @@ static const struct zwp_linux_dmabuf_feedback_v1_listener linux_dmabuf_listener_
 };
 
 static void foreign_toplevel_destroy(struct xdpw_toplevel *toplevel) {
+	// As for a removed output: a cast of this window ends, also one not started yet, whose Start would pass the
+	// destroyed handle to create_source, a protocol error that disconnects xdpw from the compositor
+	struct xdpw_screencast_instance *cast, *tmp;
+	wl_list_for_each_safe(cast, tmp, &toplevel->ctx->screencast_instances, link) {
+		if (cast->target->type == WINDOW && cast->target->toplevel == toplevel) {
+			logprint(DEBUG, "wlroots: shared toplevel closed (%s)", toplevel->title);
+			xdpw_screencast_instance_destroy(cast);
+		}
+	}
 	wl_list_remove(&toplevel->link);
 	ext_foreign_toplevel_handle_v1_destroy(toplevel->handle);
 	free(toplevel->title);
@@ -446,6 +508,7 @@ static void foreign_toplevel_list_handle_toplevel(void *data,
 	}
 
 	toplevel->handle = handle;
+	toplevel->ctx = ctx;
 	wl_list_insert(&ctx->toplevels, &toplevel->link);
 	ext_foreign_toplevel_handle_v1_add_listener(handle, &foreign_toplevel_handle_listener, toplevel);
 }

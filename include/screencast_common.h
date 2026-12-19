@@ -100,6 +100,7 @@ struct xdpw_dmabuf_feedback_data {
 
 struct xdpw_toplevel {
 	struct wl_list link;
+	struct xdpw_screencast_context *ctx;
 	struct ext_foreign_toplevel_handle_v1 *handle;
 	char *app_id;
 	char *title;
