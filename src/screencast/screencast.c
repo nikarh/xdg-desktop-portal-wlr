@@ -321,25 +321,22 @@ static int method_screencast_create_session(sd_bus_message *msg, void *data,
 	struct xdpw_session *sess =
 		xdpw_session_create(state, sd_bus_message_get_bus(msg), strdup(session_handle));
 	if (sess == NULL) {
+		xdpw_request_destroy(req);
 		return -ENOMEM;
 	}
 
 	sd_bus_message *reply = NULL;
 	ret = sd_bus_message_new_method_return(msg, &reply);
-	if (ret < 0) {
-		return ret;
+	if (ret >= 0) {
+		ret = sd_bus_message_append(reply, "ua{sv}", PORTAL_RESPONSE_SUCCESS, 0);
 	}
-	ret = sd_bus_message_append(reply, "ua{sv}", PORTAL_RESPONSE_SUCCESS, 0);
-	if (ret < 0) {
-		return ret;
+	if (ret >= 0) {
+		ret = sd_bus_send(NULL, reply, NULL);
 	}
-	ret = sd_bus_send(NULL, reply, NULL);
-	if (ret < 0) {
-		return ret;
-	}
-
 	sd_bus_message_unref(reply);
-	return 1;
+	// Answered at once: the request is over, and its object would stay exported
+	xdpw_request_destroy(req);
+	return ret < 0 ? ret : 1;
 }
 
 static int method_screencast_select_sources(sd_bus_message *msg, void *data,
