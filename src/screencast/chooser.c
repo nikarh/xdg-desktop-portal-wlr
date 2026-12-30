@@ -188,6 +188,24 @@ static char *get_toplevel_label(struct xdpw_toplevel *toplevel, enum xdpw_choose
 	}
 }
 
+// A title may change while the chooser is open (Wayland is served then), so in a dmenu line only the identifier at its
+// end names the window
+static bool toplevel_is_selected(struct xdpw_toplevel *toplevel, enum xdpw_chooser_types chooser_type,
+		const char *selected) {
+	if (chooser_type != XDPW_CHOOSER_DMENU) {
+		char *label = get_toplevel_label(toplevel, chooser_type);
+		bool same = strcmp(selected, label) == 0;
+		free(label);
+		return same;
+	}
+	char *suffix = format_str(" (%s)", toplevel->identifier);
+	size_t len = strlen(selected), suffix_len = strlen(suffix);
+	bool same = strncmp(selected, "Window: ", strlen("Window: ")) == 0 && len >= suffix_len &&
+		strcmp(selected + len - suffix_len, suffix) == 0;
+	free(suffix);
+	return same;
+}
+
 static bool wlr_chooser(const struct xdpw_chooser *chooser,
 		struct xdpw_screencast_context *ctx, struct xdpw_screencast_target *target,
 		uint32_t type_mask) {
@@ -261,9 +279,7 @@ static bool wlr_chooser(const struct xdpw_chooser *chooser,
 		if (found) {
 			break;
 		}
-		char *label = get_toplevel_label(toplevel, chooser->type);
-		found = strcmp(selected_label, label) == 0;
-		free(label);
+		found = toplevel_is_selected(toplevel, chooser->type, selected_label);
 		if (found) {
 			target->type = WINDOW;
 			target->toplevel = toplevel;

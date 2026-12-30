@@ -41,6 +41,9 @@ which disconnected it (`create_source: invalid arguments`). systemd started it a
 Now the choice is checked once the picker answers. A window that closed, or a screen that was unplugged, brings the picker
 back. A window that closes between the choice and the start of the share ends that share cleanly.
 
+With `chooser_type=dmenu`, a window is recognised by the identifier at the end of its line, not by the whole line: a
+title that changes while the picker is open doesn't make the portal take the window for a closed one.
+
 ## Shares go on while the picker is open
 
 **Why:** the portal did nothing else while a picker was open. A screen you were sharing in a call froze for as long as
